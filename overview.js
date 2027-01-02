@@ -55,7 +55,13 @@ function getOverviewColumns(today = new Date()) {
 // the position of the group, and of the item in it if the block stands for one item
 function getOverviewBlocks(key) {
     if (key === 'papers' || key === 'grants') {
-        return state[key].map((p, i) => ({ name: p.venue ? `${p.venue}: ${p.name}` : p.name, date: p.deadline_date, entry: [i], students: p.students })).filter(b => b.date);
+        return state[key].map((p, i) => ({
+            name: p.venue ? `${p.venue}: ${p.name}` : p.name,
+            date: p.deadline_date,
+            detail: key === 'papers' && getPaperStatus(p) === 'reviews' ? 'Reviews needed' : '',
+            entry: [i],
+            students: p.students
+        })).filter(b => b.date);
     }
 
     if (key === 'reviews') {

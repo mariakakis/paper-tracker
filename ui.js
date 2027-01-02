@@ -101,6 +101,7 @@ function renderHeader() {
     document.getElementById('pageToolbar').style.display = state.page === 'overview' ? 'none' : '';
     document.getElementById('addLabel').textContent = page.add || '';
     document.getElementById('archiveBtn').style.display = AREAS[state.page] ? 'none' : '';
+    document.getElementById('archiveLabel').textContent = state.page === 'papers' ? 'Submitted & archived' : 'Archive';
 }
 
 function createEmptyState(heading, text, buttonLabel, onAdd) {
@@ -194,11 +195,19 @@ function createColumnWithSubheader(paper, pIdx) {
     headerTop.appendChild(title);
     headerTop.appendChild(headerActions);
     header.appendChild(headerTop);
+    const meta = createEl('div', 'column-meta');
+    if (state.mode === 'papers') {
+        const select = createPaperStatusSelect(getPaperStatus(paper), paper.name);
+        select.dataset.focusKey = `status-${pIdx}`;
+        select.addEventListener('change', () => changePaperStatus(paper, select.value));
+        meta.appendChild(select);
+    }
     if (paper.venue) {
         const venue = createEl('div', 'column-venue', paper.venue);
         venue.title = paper.venue;
-        header.appendChild(venue);
+        meta.appendChild(venue);
     }
+    if (meta.children.length) header.appendChild(meta);
 
     const subheader = createColumnSubheader(paper);
     header.appendChild(subheader);
@@ -206,6 +215,38 @@ function createColumnWithSubheader(paper, pIdx) {
     if (icons) header.appendChild(icons);
 
     return header;
+}
+
+// name is the paper's, for a list that has no label next to it
+function createPaperStatusSelect(value, name) {
+    const select = createEl('select');
+    select.append(...PAPER_STATUSES.map(s => new Option(s.label, s.key)));
+    select.value = value;
+    if (name) {
+        select.className = `status-select${value === 'reviews' ? ' needs-reviews' : ''}`;
+        select.setAttribute('aria-label', `Status of ${name}`);
+    }
+    return select;
+}
+
+// For a paper on the page. If its new status hides it, offers to bring it back.
+function changePaperStatus(paper, status) {
+    const was = getPaperStatus(paper);
+    const index = state.papers.indexOf(paper);
+    setPaperStatus(paper, status);
+    saveAndRender();
+    if (state.papers.includes(paper)) return;
+
+    document.getElementById('archiveBtn').focus({ preventScroll: true }); // where the paper went
+    const { label } = PAPER_STATUSES.find(s => s.key === status);
+    showUndo(`Moved "${paper.name}" to ${label}`, () => {
+        // A change from another copy of the site may have replaced the paper, so fall back to its name
+        const hidden = state.archivedPapers.find(p => p === paper)
+            || state.archivedPapers.find(p => p.name === paper.name && getPaperStatus(p) === status);
+        if (!hidden) return;
+        setPaperStatus(hidden, was, index);
+        saveAndRender();
+    });
 }
 
 function createPaperNoteButton(pIdx) {
@@ -586,12 +627,18 @@ function openPaperEditor(pIdx) {
         { name: 'venue', label: `${kind === 'Grant' ? 'Program' : 'Venue'} (optional)`, type: 'text', value: paper.venue },
         { name: 'deadline_date', label: 'Submission deadline', type: 'date', value: paper.deadline_date }
     ];
-    if (kind === 'Paper') fields.push({ name: 'students', label: 'Students', type: 'students', value: paper.students });
+    if (kind === 'Paper') {
+        fields.splice(1, 0, { name: 'status', label: 'Status', type: 'status', value: getPaperStatus(paper) });
+        fields.push({ name: 'students', label: 'Students', type: 'students', value: paper.students });
+    }
     fields.push({ name: 'notes', label: 'Notes', type: 'notes', value: paper.notes });
 
-    openEntryDialog(isNew ? `New ${kind.toLowerCase()}` : `Edit ${paper.name}`, fields, (values) => {
+    openEntryDialog(isNew ? `New ${kind.toLowerCase()}` : `Edit ${paper.name}`, fields, ({ status, ...values }) => {
         Object.assign(paper, values);
-        if (isNew) getItems().push(paper);
+        if (kind === 'Grant') {
+            if (isNew) state.grants.push(paper);
+        } else if (isNew) setPaperStatus(paper, status);
+        else if (status !== getPaperStatus(paper)) changePaperStatus(paper, status);
     }, isNew ? null : () => triggerDeletePaperConfirmation(pIdx));
 }
 
@@ -656,8 +703,12 @@ function archivePaper(pIdx) {
         'Archive Paper?',
         `Move "${paper.name}" to the archive?`,
         () => {
-            getArchivedItems().push(JSON.parse(JSON.stringify(getItems()[pIdx])));
-            getItems().splice(pIdx, 1);
+            if (state.mode === 'papers') {
+                setPaperStatus(paper, 'archived');
+            } else {
+                getArchivedItems().push(JSON.parse(JSON.stringify(getItems()[pIdx])));
+                getItems().splice(pIdx, 1);
+            }
             saveToLocalStorage();
             renderDashboard();
         }
@@ -691,7 +742,7 @@ function showArchiveModal() {
     const titleArea = document.createElement('div');
     titleArea.className = 'modal-title-area';
     const title = document.createElement('h2');
-    title.textContent = state.mode === 'grants' ? 'Archived Grants' : 'Archived Papers';
+    title.textContent = state.mode === 'grants' ? 'Archived Grants' : 'Submitted and Archived Papers';
     titleArea.appendChild(title);
 
     const closeBtn = document.createElement('button');
@@ -706,51 +757,45 @@ function showArchiveModal() {
     const body = document.createElement('div');
     body.style.padding = '1rem';
 
-    if (getArchivedItems().length === 0) {
-        const empty = document.createElement('p');
-        empty.style.color = 'var(--text-muted)';
-        empty.style.textAlign = 'center';
-        empty.textContent = state.mode === 'grants' ? 'No archived grants.' : 'No archived papers.';
-        body.appendChild(empty);
-    } else {
-        const sortedArchived = [...getArchivedItems()].sort((a, b) => {
-            if (!a.deadline_date && !b.deadline_date) return a.name.localeCompare(b.name);
-            if (!a.deadline_date) return 1;
-            if (!b.deadline_date) return -1;
-            const cmp = a.deadline_date.localeCompare(b.deadline_date);
-            if (cmp !== 0) return cmp;
-            return a.name.localeCompare(b.name);
-        });
-        sortedArchived.forEach((paper, idx) => {
-            const row = document.createElement('div');
-            row.className = 'archive-row';
-
-            const name = document.createElement('span');
-            name.className = 'archive-row-name';
-            name.textContent = paper.name;
-
-            const deadline = document.createElement('span');
-            deadline.className = 'archive-row-deadline';
-            deadline.textContent = paper.deadline_date ? formatDisplayDate(paper.deadline_date) : 'No deadline';
-
-            const actualIdx = getArchivedItems().findIndex(p => p.name === paper.name);
-            const restoreBtn = document.createElement('button');
-            restoreBtn.className = 'modal-btn primary';
-            restoreBtn.textContent = 'Restore';
-            restoreBtn.addEventListener('click', () => {
-                getItems().push(JSON.parse(JSON.stringify(paper)));
-                getArchivedItems().splice(actualIdx, 1);
-                saveToLocalStorage();
-                dialog.close();
-                renderDashboard();
+    // Hidden papers are listed by status, which can be changed here to bring one back
+    const renderRows = () => {
+        body.replaceChildren();
+        const isGrants = state.mode === 'grants';
+        if (getArchivedItems().length === 0) {
+            const empty = createEl('p', '', isGrants ? 'No archived grants.' : 'No submitted or archived papers.');
+            empty.style.color = 'var(--text-muted)';
+            empty.style.textAlign = 'center';
+            body.appendChild(empty);
+            return;
+        }
+        const sorted = [...getArchivedItems()].sort((a, b) =>
+            compareDates(a.deadline_date, b.deadline_date) || a.name.localeCompare(b.name));
+        if (isGrants) {
+            sorted.forEach(grant => body.appendChild(createArchiveRow(grant, createRestoreButton(grant, dialog))));
+            return;
+        }
+        PAPER_STATUSES.filter(s => s.hidden).forEach(({ key, label }) => {
+            const papers = sorted.filter(p => getPaperStatus(p) === key);
+            if (!papers.length) return;
+            body.appendChild(createEl('h3', 'archive-section-title', label));
+            papers.forEach(paper => {
+                const select = createPaperStatusSelect(key, paper.name);
+                select.addEventListener('change', () => {
+                    setPaperStatus(paper, select.value);
+                    saveAndRender();
+                    if (!state.archivedPapers.includes(paper)) {
+                        dialog.close();
+                        return;
+                    }
+                    renderRows();
+                    [...body.querySelectorAll('select')].find(el => el.paper === paper).focus();
+                });
+                select.paper = paper;
+                body.appendChild(createArchiveRow(paper, select));
             });
-
-            row.appendChild(name);
-            row.appendChild(deadline);
-            row.appendChild(restoreBtn);
-            body.appendChild(row);
         });
-    }
+    };
+    renderRows();
 
     content.appendChild(body);
     dialog.appendChild(content);
@@ -761,6 +806,29 @@ function showArchiveModal() {
 
     document.body.appendChild(dialog);
     dialog.showModal();
+}
+
+function createArchiveRow(entry, control) {
+    const row = createEl('div', 'archive-row');
+    const name = createEl('span', 'archive-row-name', entry.name);
+    name.title = entry.name;
+    row.append(
+        name,
+        createEl('span', 'archive-row-deadline', entry.deadline_date ? formatDisplayDate(entry.deadline_date) : 'No deadline'),
+        control
+    );
+    return row;
+}
+
+function createRestoreButton(grant, dialog) {
+    const btn = createEl('button', 'modal-btn primary', 'Restore');
+    btn.addEventListener('click', () => {
+        state.archivedGrants.splice(state.archivedGrants.indexOf(grant), 1);
+        state.grants.push(grant);
+        dialog.close();
+        saveAndRender();
+    });
+    return btn;
 }
 
 const SECTION_SUGGESTIONS = [

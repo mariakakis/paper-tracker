@@ -267,6 +267,42 @@ body.light-theme .moon-icon { display: block; }
     white-space: nowrap;
 }
 
+.column-meta {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-width: 0;
+}
+
+.status-select {
+    flex-shrink: 0;
+    padding: 0.15rem 0.4rem;
+    font: inherit;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--text-secondary);
+    background: var(--bg-input);
+    border: 1px solid var(--text-muted);
+    border-radius: 999px;
+    cursor: pointer;
+}
+
+.status-select.needs-reviews {
+    background: var(--brand-primary);
+    border-color: var(--brand-primary);
+    color: var(--text-inverse);
+}
+
+.status-select option {
+    background: var(--bg-popover-solid);
+    color: var(--text-primary);
+}
+
+.status-select:focus-visible {
+    outline: 2px solid var(--brand-primary);
+    outline-offset: 2px;
+}
+
 .column-header-actions {
     display: flex;
     align-items: center;
@@ -1075,6 +1111,16 @@ body.is-dragging * {
     background: rgba(239, 68, 68, 0.2);
     border-color: rgba(239, 68, 68, 0.4);
     color: #f87171;
+}
+
+.archive-section-title {
+    margin: 0.75rem 0 0.5rem;
+    font-size: 0.85rem;
+    color: var(--text-secondary);
+}
+
+.archive-section-title:first-child {
+    margin-top: 0;
 }
 
 .archive-row {

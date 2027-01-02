@@ -14,7 +14,7 @@ let activeDrag = null;
 // handlers: { move(drag), scroll(drag), drop() }
 function beginDrag(e, el, handlers) {
     // Touch is left alone so that swiping still scrolls the page
-    if (e.button !== 0 || e.pointerType === 'touch' || e.target.closest('button, input, a')) return;
+    if (e.button !== 0 || e.pointerType === 'touch' || e.target.closest('button, input, select, a')) return;
     activeDrag = {
         el,
         handlers,

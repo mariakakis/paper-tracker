@@ -188,13 +188,8 @@ function dismissUndo() {
     document.querySelectorAll('.undo-notice').forEach(el => el.remove());
 }
 
-// Completes an item that then disappears, with a few seconds to bring it back
-function completeAndHide(areaKey, group, item, gIdx) {
-    item.done_date = getTodayString();
-    saveAndRender();
-    // The tick that had the focus is gone
-    document.querySelector(`[data-focus-key="add-${gIdx}"]`).focus({ preventScroll: true });
-
+// A notice about something that just left the page, with a few seconds to bring it back
+function showUndo(text, onUndo) {
     dismissUndo();
     const notice = createEl('div', 'undo-notice');
     notice.setAttribute('role', 'status');
@@ -202,6 +197,21 @@ function completeAndHide(areaKey, group, item, gIdx) {
     btn.type = 'button';
     btn.addEventListener('click', () => {
         dismissUndo();
+        onUndo();
+    });
+    notice.append(createEl('span', 'undo-notice-text', text), btn);
+    document.body.appendChild(notice);
+    undoTimer = setTimeout(dismissUndo, UNDO_MS);
+}
+
+// Completes an item that then disappears
+function completeAndHide(areaKey, group, item, gIdx) {
+    item.done_date = getTodayString();
+    saveAndRender();
+    // The tick that had the focus is gone
+    document.querySelector(`[data-focus-key="add-${gIdx}"]`).focus({ preventScroll: true });
+
+    showUndo(`Completed "${item.name}"`, () => {
         // A change from another copy of the site may have replaced the item, so fall back to its name
         const groups = state[areaKey];
         const done = groups.flatMap(g => g.items).find(i => i === item)
@@ -210,9 +220,6 @@ function completeAndHide(areaKey, group, item, gIdx) {
         done.done_date = null;
         saveAndRender();
     });
-    notice.append(createEl('span', 'undo-notice-text', `Completed "${item.name}"`), btn);
-    document.body.appendChild(notice);
-    undoTimer = setTimeout(dismissUndo, UNDO_MS);
 }
 
 // A tick that stores today's date in the given field, or clears it, unless onClick is given
@@ -301,7 +308,7 @@ function setupEntryModal() {
     });
 }
 
-// fields: [{ name, label, type: 'text' | 'date' | 'notes' | 'role' | 'students' | 'photo', value }]
+// fields: [{ name, label, type: 'text' | 'date' | 'notes' | 'role' | 'status' | 'students' | 'photo', value }]
 function openEntryDialog(title, fields, onSave, onDelete) {
     entryDialog = { onSave, onDelete };
     document.getElementById('entryModalTitle').textContent = title;
@@ -328,6 +335,13 @@ function createField(field) {
     }
     if (field.type === 'students') {
         wrap.append(label, createStudentsField(`entry-${field.name}`, field.name, field.value));
+        return wrap;
+    }
+    if (field.type === 'status') {
+        const select = createPaperStatusSelect(field.value);
+        select.id = `entry-${field.name}`;
+        select.name = field.name;
+        wrap.append(label, select);
         return wrap;
     }
     const input = document.createElement(field.type === 'notes' ? 'textarea' : field.type === 'role' ? 'select' : 'input');

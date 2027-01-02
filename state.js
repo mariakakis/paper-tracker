@@ -57,6 +57,34 @@ function setArchivedItems(val) {
     else state.archivedPapers = val;
 }
 
+// ── Paper statuses ───────────────────────────────────────────────
+
+// Hidden papers are kept in archivedPapers, so they stay off every page
+const PAPER_STATUSES = [
+    { key: 'preparation', label: 'In preparation' },
+    { key: 'submitted', label: 'Submitted', hidden: true },
+    { key: 'reviews', label: 'Reviews needed' },
+    { key: 'archived', label: 'Archived', hidden: true }
+];
+
+// Papers saved before there were statuses, or moved by an older copy of the site,
+// get the default of the list they are in
+function getPaperStatus(paper) {
+    if (state.archivedPapers.includes(paper)) return paper.status === 'submitted' ? 'submitted' : 'archived';
+    return paper.status === 'reviews' ? 'reviews' : 'preparation';
+}
+
+// Also adds the paper if it is new. A paper that changes lists goes to the end, or to index.
+function setPaperStatus(paper, status, index = Infinity) {
+    const { hidden } = PAPER_STATUSES.find(s => s.key === status);
+    const from = [state.papers, state.archivedPapers].find(list => list.includes(paper));
+    const to = hidden ? state.archivedPapers : state.papers;
+    paper.status = status;
+    if (from === to) return;
+    if (from) from.splice(from.indexOf(paper), 1);
+    to.splice(index, 0, paper);
+}
+
 // ── Persistence: user-scoped localStorage + Firestore ────────────
 
 function clearTrackerData() {
